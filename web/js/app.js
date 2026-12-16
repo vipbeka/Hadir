@@ -10,7 +10,7 @@ import { button } from './ui/button.js';
 import { emptyState } from './ui/display.js';
 import { initTheme } from './core/theme.js';
 import { route, fallback, startRouter, resolve, navigate, currentPath } from './core/router.js';
-import { signInWithCode, currentPerson, signOut, onAuthChange } from './core/auth.js';
+import { signInWithCode, currentPerson, signOut, onAuthChange, SessionUnreachable, requestDurableStorage, hasStoredSession, allowRefreshRetry } from './core/auth.js';
 import { ApiError } from './core/api.js';
 import { renderShell } from './shell/shell.js';
 import { STAFF_NAV, OWNER_NAV, HOME } from './shell/nav.js';
@@ -140,11 +140,52 @@ function renderAlreadySignedIn() {
 }
 
 function loginErrorKey(err) {
+  if (err instanceof SessionUnreachable) return ['login.errorNetwork'];
   if (err instanceof ApiError) {
     if (err.code === 'locked_out') return ['login.errorLocked', { min: Math.max(1, Math.ceil((err.retry_after_s || 900) / 60)) }];
     if (err.code === 'network' || err.code === 'offline') return ['login.errorNetwork'];
   }
   return ['login.errorGeneric'];
+}
+
+/** Saved session but the server can't be reached yet (cold start from the
+ *  home-screen icon, network still waking up): say so and wait. The saved
+ *  session is never deleted for a network problem. */
+function renderReconnecting(retry) {
+  setDocumentTitle(t('session.reconnectTitle'));
+  document.body.classList.remove('has-bottombar');
+  const box = h('section', { class: 'card not-found', 'data-page': 'reconnecting', role: 'status', 'aria-live': 'polite' },
+    emptyState({ iconName: 'wifi', title: t('session.reconnectTitle'), text: t('session.reconnectText'),
+      action: button({ label: t('session.retry'), variant: 'primary', onClick: retry }) }));
+  root.replaceChildren(h('main', { id: 'main', class: 'standalone' }, box));
+}
+
+/** Restore the persisted session. Only a definite answer from the server
+ *  (refresh token rejected, session revoked, account deactivated) ends it. */
+async function restoreSession() {
+  // a refresh that can't reach the server is retried by supabase-js for up
+  // to 30 s: show "connecting" after a moment instead of a blank screen
+  const slow = hasStoredSession() ? setTimeout(() => renderReconnecting(() => {}), 2500) : null;
+  try {
+    for (let tries = 0; ; tries++) {
+      try {
+        const person = await currentPerson();
+        if (!person) await signOut();
+        return person;
+      } catch (err) {
+        if (!(err instanceof SessionUnreachable)) throw err;
+        clearTimeout(slow);
+        await new Promise((done) => {
+          const go = () => { clearTimeout(timer); window.removeEventListener('online', go); document.removeEventListener('visibilitychange', vis); allowRefreshRetry(); done(); };
+          const vis = () => { if (document.visibilityState === 'visible') go(); };
+          const timer = setTimeout(go, tries < 2 ? 3000 : 20000);
+          window.addEventListener('online', go);
+          document.addEventListener('visibilitychange', vis);
+          renderReconnecting(go);
+        });
+      }
+    }
+  } finally { clearTimeout(slow); }
 }
 
 async function boot() {
@@ -193,9 +234,10 @@ async function boot() {
     renderNotFound(path);
   });
 
-  // Restore a persisted session (no code prompt on reopen).
-  try { me = await currentPerson(); } catch { me = null; }
-  if (!me) await signOut();
+  // Restore a persisted session (no code prompt on reopen, also in the
+  // installed app). A network failure waits and retries; it never signs out.
+  requestDurableStorage();
+  me = await restoreSession();
 
   // Server-side revocation/deactivation: refresh fails or RLS returns no
   // profile → back to the login screen with a calm message.
@@ -206,8 +248,8 @@ async function boot() {
     if (!me) return;
     try {
       const still = await currentPerson();
-      if (!still) await doSignOut('login.sessionEnded');
-    } catch { /* offline: keep the UI, retry on next focus */ }
+      if (!still && me) await doSignOut('login.sessionEnded');
+    } catch { /* unreachable: keep the session and the UI, retry on next focus */ }
   });
 
   onLangChange(() => {

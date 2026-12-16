@@ -54,6 +54,8 @@ const ACTIONS: Record<string, [string, Role]> = {
   request_advance: ["svc_request_advance", "staff"], cancel_advance: ["svc_cancel_advance", "staff"],
   decide_advance: ["svc_decide_advance", "owner"], create_advance: ["svc_create_advance", "owner"], decide_overtime: ["svc_decide_overtime", "owner"],
   backup_export: ["svc_backup_export", "owner"], dashboard_stats: ["svc_dashboard_stats", "owner"],
+  // Telegram self-service links: chat id → one employee (owner only)
+  tg_links: ["svc_tg_links_list", "owner"], tg_link_save: ["svc_tg_link_save", "owner"], tg_link_delete: ["svc_tg_link_delete", "owner"],
 };
 
 serve(async (req, body) => {

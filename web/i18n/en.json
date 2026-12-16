@@ -1365,5 +1365,22 @@
   "err.selfie_required": "A selfie is required to check in. Take a photo and try again.",
   "err.feature_off": "This feature is turned off.",
   "err.invalid_installments": "Installments: 1 to {max}.",
-  "err.advance_started": "This advance has already started and cannot be stopped."
+  "err.advance_started": "This advance has already started and cannot be stopped.",
+  "session.reconnectTitle": "Connecting…",
+  "session.reconnectText": "You're still signed in on this device. We'll continue as soon as the connection is back.",
+  "session.retry": "Try again",
+  "tgl.title": "Link Telegram to an employee",
+  "tgl.hint": "A linked employee can see only their own day and own pending requests in the bot, and approve or reject only their own requests. To get the Chat ID, the employee sends /id to the bot.",
+  "tgl.chatId": "Telegram Chat ID",
+  "tgl.employee": "Employee",
+  "tgl.pick": "Choose an employee",
+  "tgl.pickError": "Choose the employee.",
+  "tgl.add": "Add",
+  "tgl.new": "New link",
+  "tgl.remove": "Remove",
+  "tgl.removeConfirm": "This link will be removed and that chat will no longer be able to use the bot.",
+  "tgl.removed": "Link removed.",
+  "err.invalid_chat_id": "The Chat ID must be a number (4–16 digits) from a private chat.",
+  "err.owner_chat_id": "That is the owner's Chat ID; it can't be linked to an employee.",
+  "err.chat_id_taken": "That Chat ID is already linked."
 }

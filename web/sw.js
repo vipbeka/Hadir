@@ -7,9 +7,13 @@
  * - NEVER touches Supabase/API requests (cross-origin): attendance,
  *   points and auth always go to the server live.
  * - Web Push handlers are added in Step 5 (shift reminders).
+ * - Each version serves ONLY its own caches, so an old worker never mixes
+ *   its files with a newer one's (or the other way round) during an update.
+ * - Cache Storage is the only thing removed on a version change; the login
+ *   session (localStorage) and every other site storage are never touched.
  * Bump VERSION on every deploy that changes shell files.
  */
-const VERSION = 'zh-v18';
+const VERSION = 'zh-v19';
 const SHELL = `${VERSION}-shell`;
 const RUNTIME = `${VERSION}-runtime`;
 const PRECACHE = [
@@ -26,7 +30,7 @@ const PRECACHE = [
   './js/pages/owner/employees.js', './js/pages/owner/dashboard.js', './js/pages/owner/approvals.js', './js/pages/owner/payroll.js', './js/pages/owner/payroll-export.js',
   './js/pages/owner/holidays.js', './js/pages/owner/settings.js', './js/pages/announcements.js',
   './js/pages/owner/docs.js', './js/pages/owner/payslip.js', './js/pages/owner/employee.js', './js/pages/owner/pay-actions.js', './js/pages/owner/delete-employee.js',
-  './js/pages/owner/notifications.js', './js/pages/owner/owner-alerts.js', './js/pages/owner/employee-tools.js', './js/pages/owner/staff-tools.js', './js/pages/owner/dashboard-extras.js',
+  './js/pages/owner/notifications.js', './js/pages/owner/owner-alerts.js', './js/pages/owner/employee-tools.js', './js/pages/owner/staff-tools.js', './js/pages/owner/telegram-links.js', './js/pages/owner/dashboard-extras.js',
   './vendor/leaflet-1.9.4/leaflet.js', './vendor/leaflet-1.9.4/leaflet.css',
   './i18n/ar.json', './i18n/en.json',
   './vendor/supabase-js-2.119.2/supabase.js',
@@ -38,7 +42,9 @@ const PRECACHE = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE)));
+  // cache: 'reload' bypasses the HTTP cache so a new version never stores
+  // a stale copy of a file it is replacing.
+  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' })))));
   // Do not skipWaiting automatically: the page shows "update available"
   // and activates the new version when the user agrees (no mid-task reload).
 });
@@ -100,15 +106,16 @@ self.addEventListener('fetch', (event) => {
         }
         return fresh;
       } catch {
-        return (await caches.match('./index.html')) || (await caches.match('./offline.html'));
+        const shell = await caches.open(SHELL);
+        return (await shell.match('./index.html')) || (await shell.match('./offline.html'));
       }
     })());
     return;
   }
 
-  // static assets: stale-while-revalidate
+  // static assets: stale-while-revalidate, from this version's caches only
   event.respondWith((async () => {
-    const cached = await caches.match(req);
+    const cached = (await (await caches.open(SHELL)).match(req)) || (await (await caches.open(RUNTIME)).match(req));
     const network = fetch(req).then(async (res) => {
       if (res.ok) (await caches.open(RUNTIME)).put(req, res.clone());
       return res;

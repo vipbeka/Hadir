@@ -94,6 +94,16 @@ function mockApi(state, who, action, p) {
     case 'dashboard_stats': return { month: today().slice(0, 8) + '01', to: today(), days: Array.from({ length: 12 }, (_, i) => ({ date: `${today().slice(0, 8)}${String(i + 1).padStart(2, '0')}`, present: 3 + (i % 3), late: i % 2, absent: i % 4 === 0 ? 1 : 0, leave: 0 })),
       employees: [{ id: sid, name_ar: 'أحمد علي', name_en: 'Ahmed Ali', green: 9, late: 2, absent: 1, present: 11, worked_minutes: 5000 }],
       absence_by_weekday: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dow: d, count: d === 0 ? 3 : d === 4 ? 1 : 0 })) };
+    // Telegram self-service links (owner)
+    case 'tg_links': return { links: state.tgLinks ??= [], staff: state.employees.filter((e) => e.role === 'staff' && e.active !== false).map((e) => ({ id: e.id, name_ar: e.full_name_ar, name_en: e.full_name_en })) };
+    case 'tg_link_save': {
+      if (p.chat_id === '1360140225') throw Object.assign(new Error(), { code: 'owner_chat_id' });
+      const e = state.employees.find((x) => x.id === p.employee_id);
+      state.tgLinks = (state.tgLinks ??= []).filter((l) => l.chat_id !== p.chat_id && l.chat_id !== p.old_chat_id);
+      state.tgLinks.push({ chat_id: p.chat_id, employee_id: p.employee_id, name_ar: e.full_name_ar, name_en: e.full_name_en, active: true });
+      return mockApi(state, who, 'tg_links', {});
+    }
+    case 'tg_link_delete': state.tgLinks = (state.tgLinks ??= []).filter((l) => l.chat_id !== p.chat_id); return mockApi(state, who, 'tg_links', {});
     case 'save_staff_tools': state.staffTools = { ...mockApi(state, who, 'staff_tools', {}), ...p }; return state.staffTools;
     case 'request_reward': state.reward = { status: 'pending' }; return state.reward;
     case 'set_reminders': return { reminders_enabled: p.enabled };
@@ -313,14 +323,25 @@ export async function installMock(context, state = {}) {
       if (!sessionOk) return json(401, { msg: 'session not found' });
       return json(200, { id: who.id, aud: 'authenticated', role: 'authenticated', email: `${who.id}@staff.invalid`, app_metadata: { role: who.role }, user_metadata: {} });
     }
+    if (url.pathname === '/auth/v1/token') {
+      // refresh: state.refreshMode = 'offline' (network down) | 'revoked' (server rejects)
+      if (state.refreshMode === 'offline') return route.abort('internetdisconnected');
+      const rt = String(body.refresh_token || '');
+      if (state.refreshMode === 'revoked' || !rt.startsWith('rt-sess-')) return json(400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found', code: 'refresh_token_not_found' });
+      const kind = rt.split('-')[2]; const p = PEOPLE[kind]; const sid = rt.slice(3);
+      (state.refreshes ??= []).push(sid);
+      return json(200, { access_token: fakeJwt(p.id, sid, p.role), refresh_token: `rt-${sid}`, token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: p.id, aud: 'authenticated', role: 'authenticated', email: `${p.id}@staff.invalid`, app_metadata: { role: p.role }, user_metadata: {} } });
+    }
     if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204, headers: cors });
     if (url.pathname === '/rest/v1/profiles') {
+      if (state.restOffline) return route.abort('internetdisconnected');
       if (!sessionOk) return json(200, []);
       return json(200, [who]);
     }
     if (url.pathname === '/functions/v1/api') {
       if (!sessionOk) return json(401, { error: 'unauthorized' });
-      const ownerOnly = ['owner_dashboard', 'pending', 'decide_black', 'payroll', 'export_raw', 'employee_points', 'award_outcome', 'manual_adjust', 'update_settings', 'save_day', 'save_days', 'save_holiday', 'broadcast', 'list_announcements', 'delete_announcement', 'bot_reports_status', 'save_report_settings', 'sched_ann_list', 'sched_ann_save', 'sched_ann_cancel', 'payroll_summary_resend', 'payroll_v2', 'payslip', 'payslip_finalize', 'salary_payment_record', 'salary_payment_reverse', 'employee_statement', 'run_job', 'set_job_title'];
+      const ownerOnly = ['owner_dashboard', 'pending', 'decide_black', 'payroll', 'export_raw', 'employee_points', 'award_outcome', 'manual_adjust', 'update_settings', 'save_day', 'save_days', 'save_holiday', 'broadcast', 'list_announcements', 'delete_announcement', 'bot_reports_status', 'save_report_settings', 'sched_ann_list', 'sched_ann_save', 'sched_ann_cancel', 'payroll_summary_resend', 'payroll_v2', 'payslip', 'payslip_finalize', 'salary_payment_record', 'salary_payment_reverse', 'employee_statement', 'run_job', 'set_job_title', 'tg_links', 'tg_link_save', 'tg_link_delete'];
       if (ownerOnly.includes(body.action) && who.role !== 'owner') return json(403, { error: 'forbidden' });
       if (body.action === 'telegram_status') return json(200, { data: { connected: false, token_missing: true } });
       const hook = state.hook?.(body.action);

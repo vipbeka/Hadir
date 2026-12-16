@@ -15,6 +15,7 @@ import { toast } from '../../ui/toast.js';
 import { icon } from '../../ui/icons.js';
 import { renderOwnerAlerts } from './owner-alerts.js';
 import { renderStaffTools } from './staff-tools.js';
+import { renderTelegramLinks } from './telegram-links.js';
 
 export async function renderSettings(main, ctx) {
   setDocumentTitle(t('set.title'));
@@ -147,6 +148,10 @@ export async function renderSettings(main, ctx) {
         weekly_summary_enabled: chk(fWk), weekly_summary_dow: dow, weekly_summary_time: val(fWkT) });
     }, h('div', { class: 'cluster' }, tgBtn(t('set.tgConnect'), 'telegram_connect'), tgBtn(t('set.tgTest'), 'telegram_test'), tgStatus)));
     refreshTg();
+    // Telegram self-service: chat id → one employee
+    const tgLinksSlot = h('div', { id: 'telegram-links' });
+    add(body, tgLinksSlot);
+    renderTelegramLinks(tgLinksSlot);
     // live owner notifications: toggles, status, test, device push, log
     const alertsSlot = h('div', { id: 'owner-alerts' });
     add(body, alertsSlot);

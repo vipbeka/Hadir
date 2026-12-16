@@ -37,6 +37,17 @@ export function applyUpdate() {
   waitingWorker.postMessage('SKIP_WAITING');
 }
 
+// A new version found right after launch (nothing typed yet) is applied
+// at once, so the installed app never keeps running an outdated shell.
+// Later it waits for the user's «تحديث» tap (no reload mid-task).
+const BOOT_WINDOW_MS = 10000;
+const quietLaunch = () => performance.now() < BOOT_WINDOW_MS && !document.querySelector('input:focus, textarea:focus, dialog[open]');
+function foundUpdate(w) {
+  waitingWorker = w;
+  if (quietLaunch()) { applyUpdate(); return; }
+  emit();
+}
+
 export function initPwa() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();          // we show our own, calmer install UI
@@ -54,14 +65,16 @@ export function initPwa() {
   });
   window.addEventListener('load', async () => {
     try {
-      const reg = await navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url), { scope: new URL('../../', import.meta.url).pathname });
+      // updateViaCache 'none': the browser always re-checks sw.js itself
+      const reg = await navigator.serviceWorker.register(new URL('../../sw.js', import.meta.url), { scope: new URL('../../', import.meta.url).pathname, updateViaCache: 'none' });
+      reg.update().catch(() => {});
       const track = (w) => {
         if (!w) return;
         w.addEventListener('statechange', () => {
-          if (w.state === 'installed' && navigator.serviceWorker.controller) { waitingWorker = w; emit(); }
+          if (w.state === 'installed' && navigator.serviceWorker.controller) foundUpdate(w);
         });
       };
-      if (reg.waiting && navigator.serviceWorker.controller) { waitingWorker = reg.waiting; emit(); }
+      if (reg.waiting && navigator.serviceWorker.controller) foundUpdate(reg.waiting);
       track(reg.installing);
       reg.addEventListener('updatefound', () => track(reg.installing));
       // look for a new version when the app comes back to the foreground
